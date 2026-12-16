@@ -1,0 +1,189 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  projects      Project[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  @@unique([identifier, token])
+}
+
+model Project {
+  id          String           @id @default(cuid())
+  userId      String
+  name        String
+  description String?          @db.Text
+  status      String           @default("draft")
+  repoOwner   String?
+  repoName    String?
+  repoBranch  String?
+  repoUrl     String?
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages    AgentMessage[]
+  sandbox     SandboxSession?
+  deployments Deployment[]
+  envVars     ProjectEnvVar[]
+  agentRuns   AgentRun[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  @@index([userId, updatedAt])
+}
+
+model AgentMessage {
+  id        String   @id @default(cuid())
+  projectId String
+  role      String
+  content   String   @db.Text
+  metadata  Json?
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@index([projectId, createdAt])
+}
+
+model SandboxSession {
+  id                   String   @id @default(cuid())
+  projectId            String   @unique
+  provider             String
+  externalId           String
+  previewPort          Int      @default(3000)
+  previewUrl            String?
+  trafficTokenEncrypted String? @db.Text
+  status               String   @default("running")
+  expiresAt            DateTime?
+  project              Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model Deployment {
+  id        String   @id @default(cuid())
+  projectId String
+  provider  String
+  url       String?
+  status    String   @default("pending")
+  metadata  Json?
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ProjectEnvVar {
+  id             String   @id @default(cuid())
+  projectId      String
+  name           String
+  valueEncrypted String   @db.Text
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([projectId, name])
+}
+
+model RateLimit {
+  key         String   @id
+  count       Int      @default(0)
+  windowStart DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  projectId String?
+  action    String
+  ip        String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([action, createdAt])
+}
+
+model AgentRun {
+  id              String      @id @default(cuid())
+  projectId       String
+  userId          String
+  parentRunId     String?
+  status          String      @default("queued") // queued | running | succeeded | partial | failed | cancelled
+  prompt          String      @db.Text
+  provider        String
+  model           String?
+  plan            Json?
+  summary         String?     @db.Text
+  stopReason      String?
+  error           String?     @db.Text
+  cancelRequested Boolean     @default(false)
+  inputTokens     Int         @default(0)
+  outputTokens    Int         @default(0)
+  costUsd         Float?
+  rounds          Int         @default(0)
+  toolCalls       Int         @default(0)
+  limits          Json?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  heartbeatAt     DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  project         Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  steps           AgentStep[]
+  @@index([projectId, createdAt])
+}
+
+model AgentStep {
+  id         String   @id @default(cuid())
+  runId      String
+  seq        Int
+  type       String   // text | tool | plan | verify | system | error
+  name       String?
+  input      Json?
+  output     String?  @db.Text
+  ok         Boolean?
+  durationMs Int?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  run        AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  @@unique([runId, seq])
+  @@index([runId, updatedAt])
+}
